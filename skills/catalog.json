@@ -28,6 +28,44 @@
       "setup": true,
       "deprecated": false,
       "minPiWeb": "1.4.0"
+    },
+    {
+      "id": "jira",
+      "version": "0.1.0",
+      "kind": "skill",
+      "title": "Jira",
+      "summary": "Поиск задач по JQL, чтение и создание задач, комментарии и переходы через REST API.",
+      "category": "work-tracking",
+      "path": "skills/jira",
+      "digest": "sha256:52badc7dfe9d87dc56c411665ffde27189801ab87dd33b92df3fd27e06f1b6e7",
+      "tools": [],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "admin": [
+          {
+            "key": "JIRA_URL",
+            "required": true,
+            "default": ""
+          },
+          {
+            "key": "JIRA_READONLY",
+            "required": false,
+            "default": "true"
+          }
+        ],
+        "employee": [
+          {
+            "key": "JIRA_TOKEN",
+            "required": true,
+            "secret": true
+          }
+        ]
+      },
+      "visibility": "direct",
+      "setup": true,
+      "deprecated": false,
+      "minPiWeb": "1.4.0"
     }
   ]
 }
