@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "example-echo",
+  "version": "0.3.0",
+  "kind": "tool",
+  "title": "Example: echo",
+  "summary": "Minimal tool package: one extension that returns the text it was given, unchanged.",
+  "category": "example",
+  "provides": {
+    "skills": [],
+    "extensions": ["index.ts"],
+    "tools": ["example_echo"],
+    "commands": []
+  },
+  "env": [],
+  "visibility": {
+    "default": "deferred"
+  },
+  "requires": {
+    "apt": [],
+    "runtime": "none"
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "minPiWeb": "1.4.0",
+  "deprecated": false,
+  "license": "MIT"
+}

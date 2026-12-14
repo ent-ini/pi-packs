@@ -1,23 +1,7 @@
 {
   "schema": 1,
-  "packages": [
-    {
-      "id": "example-hello",
-      "version": "0.1.0",
-      "kind": "skill",
-      "title": "Example: hello",
-      "summary": "Minimal package that shows the format: one skill, one required setting, no system dependencies.",
-      "category": "example",
-      "path": "packages/example-hello",
-      "digest": "sha256:d5c99583559903d8744ba90dd9ab1af383a48fb6c5d929bab7827c7cce5a7464",
-      "requiresApt": [],
-      "runtime": "none",
-      "settings": [
-        "HELLO_NAME"
-      ],
-      "setup": true,
-      "deprecated": false,
-      "minPiWeb": "1.4.0"
-    }
+  "catalogs": [
+    "skills/catalog.json",
+    "tools/catalog.json"
   ]
 }

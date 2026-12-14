@@ -1,25 +1,26 @@
 {
   "schema": 1,
   "id": "example-hello",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "kind": "skill",
   "title": "Example: hello",
-  "summary": "Minimal package that shows the format: one skill, one required setting, no system dependencies.",
+  "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",
   "category": "example",
   "provides": {
-    "skills": ["skills/hello"],
+    "skills": ["."],
     "extensions": [],
     "commands": []
   },
-  "settings": [
+  "env": [
     {
       "key": "HELLO_NAME",
+      "filled_by": "employee",
       "required": true,
+      "secret": false,
       "kind": "string",
-      "note": "Как обращаться к сотруднику. Не секрет: спрашиваем прямо."
+      "note": "Как обращаться к сотруднику. Не секрет, но значение его, поэтому файл его."
     }
   ],
-  "env": ["HELLO_NAME"],
   "requires": {
     "apt": [],
     "runtime": "none"

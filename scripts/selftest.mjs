@@ -39,7 +39,7 @@ The agent reads the file and greets the employee by name.
 After the greeting works and the value is in the secrets file.
 `;
 
-const manifest = (overrides = {}) => ({
+const skillManifest = (overrides = {}) => ({
   schema: 1,
   id: "hello",
   version: "0.1.0",
@@ -47,9 +47,26 @@ const manifest = (overrides = {}) => ({
   title: "Hello",
   summary: "Greets the employee by name, as a minimal package example.",
   category: "example",
-  provides: { skills: ["skills/hello"] },
-  settings: [{ key: "HELLO_NAME", required: true, kind: "string" }],
-  env: ["HELLO_NAME"],
+  provides: { skills: ["."] },
+  env: [{ key: "HELLO_NAME", filled_by: "employee", required: true, note: "Спросить у сотрудника, не секрет." }],
+  requires: { apt: [], runtime: "none" },
+  setup: "SETUP.md",
+  checks: [],
+  license: "MIT",
+  ...overrides,
+});
+
+const toolManifest = (overrides = {}) => ({
+  schema: 1,
+  id: "echo",
+  version: "0.1.0",
+  kind: "tool",
+  title: "Echo",
+  summary: "Minimal tool package: one extension that echoes the text it is given.",
+  category: "example",
+  provides: { extensions: ["index.ts"], tools: ["example_echo"] },
+  env: [],
+  visibility: { default: "deferred" },
   requires: { apt: [], runtime: "none" },
   setup: "SETUP.md",
   checks: [],
@@ -64,17 +81,31 @@ const roots = [];
 async function withRepo(fn) {
   const root = await mkdtemp(join(tmpdir(), "pi-packs-test-"));
   roots.push(root);
-  const packagesDir = join(root, "packages");
-  await mkdir(packagesDir, { recursive: true });
-  return fn(packagesDir);
+  await mkdir(join(root, "skills"), { recursive: true });
+  await mkdir(join(root, "tools"), { recursive: true });
+  return fn(root);
 }
 
-async function makePackage(packagesDir, id = "hello", { overrides = {}, setup = SETUP, files = {}, omitSetup = false } = {}) {
-  const dir = join(packagesDir, id);
-  await mkdir(join(dir, "skills", "hello"), { recursive: true });
-  await writeFile(join(dir, "manifest.json"), `${JSON.stringify(manifest({ id, ...overrides }), null, 2)}\n`);
+async function makeSkill(root, id = "hello", { overrides = {}, setup = SETUP, files = {}, omitSetup = false } = {}) {
+  const dir = join(root, "skills", id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "manifest.json"), `${JSON.stringify(skillManifest({ id, ...overrides }), null, 2)}\n`);
   if (!omitSetup) await writeFile(join(dir, "SETUP.md"), setup);
-  await writeFile(join(dir, "skills", "hello", "SKILL.md"), "# Hello\n\nA skill that greets the employee.\n");
+  await writeFile(join(dir, "SKILL.md"), "# Hello\n\nA skill that greets the employee.\n");
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(dir, path);
+    await mkdir(join(target, ".."), { recursive: true });
+    await writeFile(target, content);
+  }
+  return dir;
+}
+
+async function makeTool(root, id = "echo", { overrides = {}, files = {} } = {}) {
+  const dir = join(root, "tools", id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "manifest.json"), `${JSON.stringify(toolManifest({ id, ...overrides }), null, 2)}\n`);
+  await writeFile(join(dir, "SETUP.md"), SETUP);
+  await writeFile(join(dir, "index.ts"), "export default function () {}\n");
   for (const [path, content] of Object.entries(files)) {
     const target = join(dir, path);
     await mkdir(join(target, ".."), { recursive: true });
@@ -105,137 +136,235 @@ async function test(name, fn) {
   }
 }
 
-await test("a well-formed package is accepted", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir);
-    const { manifest: parsed, digest, files } = await readPackage(packagesDir, "hello");
+await test("a well-formed skill package is accepted", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root);
+    const { manifest: parsed, digest, files } = await readPackage(root, "skill", "hello");
     assert.equal(parsed.id, "hello");
+    assert.equal(parsed.kind, "skill");
+    assert.equal(parsed.path, "skills/hello");
     assert.match(digest, /^sha256:[a-f0-9]{64}$/);
     assert.ok(files.length >= 3);
   });
 });
 
+await test("a well-formed tool package is accepted", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root);
+    const { manifest: parsed } = await readPackage(root, "tool", "echo");
+    assert.equal(parsed.kind, "tool");
+    assert.equal(parsed.path, "tools/echo");
+    assert.deepEqual(parsed.provides.extensions, ["index.ts"]);
+  });
+});
+
 await test("the digest is stable and changes with any byte", async () => {
-  await withRepo(async (packagesDir) => {
-    const dir = await makePackage(packagesDir);
+  await withRepo(async (root) => {
+    const dir = await makeSkill(root);
     const first = packageDigest(await collectPackageFiles(dir));
     const second = packageDigest(await collectPackageFiles(dir));
     assert.equal(first, second);
-    await writeFile(join(dir, "skills", "hello", "SKILL.md"), "# Hello\n\nChanged.\n");
+    await writeFile(join(dir, "SKILL.md"), "# Hello\n\nChanged.\n");
     assert.notEqual(packageDigest(await collectPackageFiles(dir)), first);
   });
 });
 
-await test("scan is deterministic and sorted by id", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "zulu", { overrides: { id: "zulu" } });
-    await makePackage(packagesDir, "alpha", { overrides: { id: "alpha" } });
-    const first = JSON.stringify(await scanPackages(packagesDir));
-    const second = JSON.stringify(await scanPackages(packagesDir));
+await test("scan is deterministic and covers both folders", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "zulu", { overrides: { id: "zulu" } });
+    await makeSkill(root, "alpha", { overrides: { id: "alpha" } });
+    await makeTool(root, "echo");
+    const first = JSON.stringify(await scanPackages(root));
+    const second = JSON.stringify(await scanPackages(root));
     assert.equal(first, second);
-    const { registry } = await scanPackages(packagesDir);
-    assert.deepEqual(registry.packages.map((entry) => entry.id), ["alpha", "zulu"]);
+    const { catalogs, registry, problems } = await scanPackages(root);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(catalogs.skill.packages.map((entry) => entry.id), ["alpha", "zulu"]);
+    assert.deepEqual(catalogs.tool.packages.map((entry) => entry.id), ["echo"]);
+    assert.deepEqual(registry.catalogs, ["skills/catalog.json", "tools/catalog.json"]);
+  });
+});
+
+await test("the same id cannot live in both folders", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "echo", { overrides: { id: "echo" } });
+    await makeTool(root, "echo");
+    const { problems } = await scanPackages(root);
+    assert.ok(problems.some((problem) => problem.code === "duplicate-id"));
+  });
+});
+
+await test("kind and folder must agree", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { kind: "tool" } });
+    await expectCode("kind-folder-mismatch", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("a skill package cannot ship code", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { provides: { skills: ["."], extensions: ["index.ts"] } }, files: { "index.ts": "export default 1;\n" } });
+    await expectCode("skill-ships-code", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("a tool package must ship an extension", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { provides: { skills: [] } } });
+    await expectCode("empty-package", () => readPackage(root, "tool", "echo"));
+  });
+});
+
+await test("a tool package must list its tool names", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { provides: { extensions: ["index.ts"] } } });
+    await expectCode("missing-tool-names", () => readPackage(root, "tool", "echo"));
+  });
+});
+
+await test("a tool name must be a safe identifier", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { provides: { extensions: ["index.ts"], tools: ["Echo Tool"] } } });
+    await expectCode("invalid-tool-name", () => readPackage(root, "tool", "echo"));
+  });
+});
+
+await test("a skill package cannot declare tools", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { provides: { skills: ["."], tools: ["hello_echo"] } } });
+    await expectCode("tools-on-skill", () => readPackage(root, "skill", "hello"));
   });
 });
 
 await test("a symbolic link is refused", async () => {
-  await withRepo(async (packagesDir) => {
-    const dir = await makePackage(packagesDir);
+  await withRepo(async (root) => {
+    const dir = await makeSkill(root);
     await symlink("/etc/passwd", join(dir, "leak.txt"));
     await expectCode("symlink-not-allowed", () => collectPackageFiles(dir));
   });
 });
 
 await test("a secret-looking file is refused", async () => {
-  await withRepo(async (packagesDir) => {
-    const dir = await makePackage(packagesDir, "hello", { files: { ".env": "TOKEN=1\n" } });
+  await withRepo(async (root) => {
+    const dir = await makeSkill(root, "hello", { files: { ".env": "TOKEN=1\n" } });
     await expectCode("secret-file", () => collectPackageFiles(dir));
   });
 });
 
 await test("live credential content is refused", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", {
-      files: { "skills/hello/NOTES.md": "token: github_pat_11ABCDEFG0123456789_abcdefghijklmnop\n" },
-    });
-    await expectCode("secret-content", () => collectPackageFiles(join(packagesDir, "hello")));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { files: { "NOTES.md": "token: github_pat_11ABCDEFG0123456789_abcdefghijklmnop\n" } });
+    await expectCode("secret-content", () => collectPackageFiles(join(root, "skills", "hello")));
   });
 });
 
 await test("id must match the directory name", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { id: "other" } });
-    await expectCode("id-mismatch", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { id: "other" } });
+    await expectCode("id-mismatch", () => readPackage(root, "skill", "hello"));
   });
 });
 
 await test("an unknown manifest key is refused", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { requiresApt: ["chromium"] } });
-    await expectCode("unknown-manifest-key", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { requiresApt: ["chromium"] } });
+    await expectCode("unknown-manifest-key", () => readPackage(root, "skill", "hello"));
   });
 });
 
-await test("a required setting cannot carry a default", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { settings: [{ key: "HELLO_NAME", required: true, default: "Artem" }] } });
-    await expectCode("required-with-default", () => readPackage(packagesDir, "hello"));
+await test("an employee-filled variable cannot carry a default", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { env: [{ key: "HELLO_NAME", filled_by: "employee", default: "Artem" }] } });
+    await expectCode("employee-value-with-default", () => readPackage(root, "skill", "hello"));
   });
 });
 
-await test("a setting must also be listed in env", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { env: [] } });
-    await expectCode("env-missing-setting", () => readPackage(packagesDir, "hello"));
+await test("a variable is filled by the admin or by the employee, not both", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { env: [{ key: "HELLO_NAME", filled_by: "admin", secret: true }] } });
+    await expectCode("secret-filled-by-admin", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("a required employee variable must say where to get it", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { env: [{ key: "HELLO_NAME", filled_by: "employee", required: true }] } });
+    await expectCode("required-employee-note", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("an admin default is allowed and reaches the catalog", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", {
+      overrides: { env: [{ key: "HELLO_NAME", filled_by: "employee", required: true, note: "Спросить у сотрудника." }, { key: "HELLO_MODE", filled_by: "admin", default: "polite", kind: "string" }] },
+    });
+    const { registryEntry } = await import("./lib/packs.mjs");
+    const entry = registryEntry(await readPackage(root, "skill", "hello"));
+    assert.deepEqual(entry.env.employee, [{ key: "HELLO_NAME", required: true, secret: false }]);
+    assert.deepEqual(entry.env.admin, [{ key: "HELLO_MODE", required: false, default: "polite" }]);
+  });
+});
+
+await test("duplicate variable names are refused", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { env: [{ key: "HELLO_NAME" }, { key: "HELLO_NAME" }] } });
+    await expectCode("duplicate-env-name", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("visibility is refused on a skill package", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { visibility: { default: "deferred" } } });
+    await expectCode("visibility-on-skill", () => readPackage(root, "skill", "hello"));
+  });
+});
+
+await test("visibility accepts only known values", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { visibility: { default: "sometimes" } } });
+    await expectCode("invalid-visibility", () => readPackage(root, "tool", "echo"));
   });
 });
 
 await test("SETUP.md must carry every section", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { setup: SETUP.split("## How to verify")[0] });
-    await expectCode("setup-missing-section", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { setup: SETUP.split("## How to verify")[0] });
+    await expectCode("setup-missing-section", () => readPackage(root, "skill", "hello"));
   });
 });
 
 await test("SETUP.md is mandatory", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { omitSetup: true });
-    await expectCode("missing-setup", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { omitSetup: true });
+    await expectCode("missing-setup", () => readPackage(root, "skill", "hello"));
   });
 });
 
-await test("a declared skill must exist", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { provides: { skills: ["skills/nope"] } } });
-    await expectCode("missing-skill-file", () => readPackage(packagesDir, "hello"));
+await test("a declared skill must exist at its path", async () => {
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { provides: { skills: ["skills/nope"] } } });
+    await expectCode("missing-skill-file", () => readPackage(root, "skill", "hello"));
   });
 });
 
 await test("a declared extension must exist and be a .ts file", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { kind: "tool", provides: { extensions: ["index.js"] } }, files: { "index.js": "export default 1;\n" } });
-    await expectCode("invalid-extension", () => readPackage(packagesDir, "hello"));
-  });
-});
-
-await test("an empty package is refused", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { provides: {} } });
-    await expectCode("empty-package", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { provides: { extensions: ["index.js"] } }, files: { "index.js": "export default 1;\n" } });
+    await expectCode("invalid-extension", () => readPackage(root, "tool", "echo"));
   });
 });
 
 await test("apt requirements must use recipe ids and runtime \"apt\"", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { requires: { apt: ["chromium-browser"], runtime: "none" } } });
-    await expectCode("apt-needs-runtime", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { requires: { apt: ["chromium-browser"], runtime: "none" } } });
+    await expectCode("apt-needs-runtime", () => readPackage(root, "tool", "echo"));
   });
 });
 
 await test("check arguments refuse shell syntax", async () => {
-  await withRepo(async (packagesDir) => {
-    await makePackage(packagesDir, "hello", { overrides: { checks: [{ why: "Jira answers", argv: ["jira; rm -rf /"] }] } });
-    await expectCode("invalid-check-argv", () => readPackage(packagesDir, "hello"));
+  await withRepo(async (root) => {
+    await makeSkill(root, "hello", { overrides: { checks: [{ why: "Jira answers", argv: ["jira; rm -rf /"] }] } });
+    await expectCode("invalid-check-argv", () => readPackage(root, "skill", "hello"));
   });
 });
 

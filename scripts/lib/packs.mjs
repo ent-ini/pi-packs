@@ -5,27 +5,36 @@ import { join } from "node:path";
 /**
  * Validation and indexing for the pi-packs registry.
  *
- * A package is a directory `packages/<id>/` with a `manifest.json`, a
- * `SETUP.md` and the files it delivers. This module answers exactly one
- * question — "is this tree a valid registry?" — and never installs anything.
+ * The repository keeps two folders, and the folder decides what a package is:
  *
- * The rules it enforces (see docs/FORMAT.md for the prose contract):
+ *   skills/<id>/    text only: SKILL.md, prompts, instructions, SETUP.md
+ *   tools/<id>/     executable code: a .ts extension, optionally with skills
+ *
+ * A tool package may carry skills (a browser tool ships both the extension and
+ * the skill that explains when to use it); a skill package may not carry code.
+ * That is the whole split: it is a review boundary, not a packaging one.
+ *
+ * This module answers one question — "is this tree a valid registry?" — and
+ * never installs anything. The rules:
  *
  *   1. `manifest.json` is the source of truth and is validated strictly:
  *      unknown keys are refused, so a typo cannot be silently ignored.
- *   2. `id` equals the directory name; `version` is semver and immutable —
- *      a published version may never change its digest.
+ *   2. `id` equals the directory name, `kind` equals the folder; `version` is
+ *      semver and immutable — a published version may never change its digest.
  *   3. Every path declared in `provides` exists inside the package and stays
- *      inside it: entries are relative, traversal is refused syntactically.
+ *      inside it; `.` is the package root (a skill package keeps SKILL.md there).
  *   4. Symbolic links, `node_modules`, `.git` and secret-looking files are
- *      refused, not skipped: this repository is public, so a mistake has to
- *      fail the build rather than be quietly dropped.
+ *      refused, not skipped: the repository is public, so a mistake has to fail
+ *      the build rather than be quietly dropped.
  *   5. The digest covers every file of the package by path and content, so it
  *      changes with any byte and stays stable otherwise.
  */
 
 export const REGISTRY_SCHEMA = 1;
 export const MANIFEST_SCHEMA = 1;
+
+/** Top-level folders and the kind they mean. The folder is the authority. */
+export const FOLDERS = Object.freeze({ skills: "skill", tools: "tool" });
 
 /** Hard limits. */
 export const LIMITS = Object.freeze({
@@ -36,7 +45,7 @@ export const LIMITS = Object.freeze({
   maxDepth: 8,
   maxTitleLength: 80,
   maxSummaryLength: 280,
-  maxSettings: 32,
+  maxEnv: 32,
   maxChecks: 16,
 });
 
@@ -46,10 +55,13 @@ export const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-
 export const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 export const KINDS = Object.freeze(["skill", "tool"]);
 export const RUNTIMES = Object.freeze(["none", "user", "apt"]);
-export const SETTING_KINDS = Object.freeze(["string", "url", "bool", "path"]);
+export const ENV_KINDS = Object.freeze(["string", "url", "bool", "path"]);
 
 /** A check argument: no shell syntax, no globbing, no quoting. */
 const CHECK_TOKEN = /^[A-Za-z0-9/_-][A-Za-z0-9._:+@%/-]*$/;
+
+/** A tool name the model calls: lowercase, underscores, no shell shapes. */
+const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** System dependencies are recipe ids of pi-web's trusted catalog, never package names. */
 const APT_RECIPE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -79,8 +91,14 @@ export const SETUP_SECTIONS = Object.freeze([
 
 const MANIFEST_KEYS = new Set([
   "schema", "id", "version", "kind", "title", "summary", "category", "provides",
-  "settings", "env", "requires", "setup", "checks", "minPiWeb", "deprecated", "license",
+  "env", "visibility", "requires", "setup", "checks", "minPiWeb", "deprecated", "license",
 ]);
+
+/** How the model reaches the tools of a package. */
+export const VISIBILITIES = Object.freeze(["direct", "deferred"]);
+
+/** Who fills a variable: the administrator's defaults or the employee's file. */
+export const FILLED_BY = Object.freeze(["admin", "employee"]);
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -98,8 +116,16 @@ const fail = (code, where, message) => {
   throw new PackError(message, code, where);
 };
 
-/** Package-relative paths are posix, relative and traversal-free. */
-export function isSafeRelativePath(value) {
+/** The folder a kind lives in. */
+export const folderOf = (kind) => {
+  const folder = Object.keys(FOLDERS).find((name) => FOLDERS[name] === kind);
+  if (!folder) fail("invalid-kind", "manifest.json", `Unknown kind "${kind}".`);
+  return folder;
+};
+
+/** Package-relative paths are posix, relative and traversal-free. `.` is the root. */
+export function isSafeRelativePath(value, { allowRoot = false } = {}) {
+  if (allowRoot && value === ".") return true;
   if (typeof value !== "string" || value.length === 0 || value.length > 512) return false;
   if (value.startsWith("/") || value.includes("\\") || value.includes("\0")) return false;
   if (/^[A-Za-z]:/.test(value)) return false;
@@ -171,53 +197,113 @@ const stringArray = (value, code, where, { pattern = null, max = 32 } = {}) => {
 };
 
 function validateProvides(raw, where, filePaths) {
-  if (raw === undefined) return { skills: [], extensions: [], commands: [] };
+  if (raw === undefined) return { skills: [], extensions: [], tools: [], commands: [] };
   if (!isObject(raw)) fail("invalid-provides", where, "`provides` must be an object.");
-  const unknown = Object.keys(raw).filter((key) => !["skills", "extensions", "commands"].includes(key));
+  const unknown = Object.keys(raw).filter((key) => !["skills", "extensions", "tools", "commands"].includes(key));
   if (unknown.length) fail("unknown-provides-key", where, `Unknown provides key: ${unknown.join(", ")}.`);
   const skills = stringArray(raw.skills ?? [], "invalid-provides", where, { max: 16 });
   const extensions = stringArray(raw.extensions ?? [], "invalid-provides", where, { max: 16 });
+  const tools = stringArray(raw.tools ?? [], "invalid-provides", where, { max: 32 });
   const commands = stringArray(raw.commands ?? [], "invalid-provides", where, { max: 32 });
 
-  for (const entry of [...skills, ...extensions]) {
-    if (!isSafeRelativePath(entry)) fail("unsafe-provides-path", where, `"${entry}" must be a relative path inside the package.`);
-  }
   for (const entry of skills) {
-    if (!filePaths.has(`${entry}/SKILL.md`)) fail("missing-skill-file", where, `Skill "${entry}" has no ${entry}/SKILL.md.`);
+    if (!isSafeRelativePath(entry, { allowRoot: true })) fail("unsafe-provides-path", where, `"${entry}" must be a relative path inside the package.`);
+    const manifest = entry === "." ? "SKILL.md" : `${entry}/SKILL.md`;
+    if (!filePaths.has(manifest)) fail("missing-skill-file", where, `Skill "${entry}" has no ${manifest}.`);
   }
   for (const entry of extensions) {
+    if (!isSafeRelativePath(entry)) fail("unsafe-provides-path", where, `"${entry}" must be a relative path inside the package.`);
     if (!filePaths.has(entry)) fail("missing-extension-file", where, `Extension "${entry}" does not exist.`);
     if (!entry.endsWith(".ts")) fail("invalid-extension", where, `Extension "${entry}" must be a .ts file.`);
   }
+  for (const entry of tools) {
+    if (!TOOL_NAME.test(entry)) fail("invalid-tool-name", where, `Invalid tool name "${entry}": use lowercase letters, digits and underscores.`);
+  }
+  if (new Set(tools).size !== tools.length) fail("duplicate-tool-name", where, "`provides.tools` contains duplicates.");
   for (const entry of commands) {
     if (!/^\/?[a-z0-9][a-z0-9-]{0,31}$/.test(entry)) fail("invalid-command", where, `Invalid command name "${entry}".`);
   }
-  return { skills, extensions, commands };
+  return { skills, extensions, tools, commands };
 }
 
-function validateSettings(raw, where) {
+/**
+ * `env` is the single answer to "what does this package read?".
+ *
+ * Every key says who fills it:
+ *
+ *   - `admin`    — a non-secret default the administrator sets in the panel
+ *                  (an endpoint, a flag, a limit). It may carry a default.
+ *   - `employee` — the employee's own value, written into
+ *                  `workspace/.secrets/<id>.env`. It never has a default:
+ *                  a default we invented is a lie about the employee's account.
+ *
+ * `secret: true` marks a value that must not be shown in the panel; it only
+ * makes sense for employee keys, because admin values are visible by definition.
+ */
+function validateEnv(raw, where) {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) fail("invalid-settings", where, "`settings` must be an array.");
-  if (raw.length > LIMITS.maxSettings) fail("too-many-settings", where, `Max ${LIMITS.maxSettings} settings.`);
+  if (!Array.isArray(raw)) fail("invalid-env", where, "`env` must be an array.");
+  if (raw.length > LIMITS.maxEnv) fail("too-many-env", where, `Max ${LIMITS.maxEnv} variables.`);
   const seen = new Set();
   return raw.map((item, index) => {
-    const at = `${where} settings[${index}]`;
-    if (!isObject(item)) fail("invalid-setting", at, "Expected an object.");
-    const unknown = Object.keys(item).filter((key) => !["key", "default", "required", "kind", "note"].includes(key));
-    if (unknown.length) fail("unknown-setting-key", at, `Unknown setting key: ${unknown.join(", ")}.`);
-    if (typeof item.key !== "string" || !ENV_NAME.test(item.key)) fail("invalid-setting-key", at, "`key` must be an environment variable name.");
-    if (seen.has(item.key)) fail("duplicate-setting-key", at, `Duplicate setting "${item.key}".`);
+    const at = `${where} env[${index}]`;
+    if (!isObject(item)) fail("invalid-env", at, "Expected an object.");
+    const unknown = Object.keys(item).filter((key) => !["key", "filled_by", "required", "secret", "kind", "default", "note"].includes(key));
+    if (unknown.length) fail("unknown-env-key", at, `Unknown variable key: ${unknown.join(", ")}.`);
+    if (typeof item.key !== "string" || !ENV_NAME.test(item.key)) fail("invalid-env-name", at, "`key` must be an environment variable name.");
+    if (seen.has(item.key)) fail("duplicate-env-name", at, `Duplicate variable "${item.key}".`);
     seen.add(item.key);
+
+    const filledBy = item.filled_by ?? "employee";
+    if (!FILLED_BY.includes(filledBy)) fail("invalid-filled-by", at, `\`filled_by\` must be one of ${FILLED_BY.join(", ")}.`);
+    if (item.required !== undefined && typeof item.required !== "boolean") fail("invalid-env-required", at, "`required` must be a boolean.");
+    if (item.secret !== undefined && typeof item.secret !== "boolean") fail("invalid-env-secret", at, "`secret` must be a boolean.");
     const kind = item.kind ?? "string";
-    if (!SETTING_KINDS.includes(kind)) fail("invalid-setting-kind", at, `Unknown kind "${kind}".`);
+    if (!ENV_KINDS.includes(kind)) fail("invalid-env-kind", at, `Unknown kind "${kind}".`);
     const value = item.default ?? "";
-    if (typeof value !== "string") fail("invalid-setting-default", at, "`default` must be a string.");
-    if (item.required !== undefined && typeof item.required !== "boolean") fail("invalid-setting-required", at, "`required` must be a boolean.");
-    if (item.note !== undefined && (typeof item.note !== "string" || item.note.length > 300)) fail("invalid-setting-note", at, "`note` must be a string of at most 300 characters.");
-    if (kind === "bool" && !["", "true", "false"].includes(value)) fail("invalid-setting-default", at, "A bool default must be \"true\" or \"false\".");
-    if (item.required === true && value !== "") fail("required-with-default", at, "A required setting must have an empty default: the value is the employee's, not ours.");
-    return { key: item.key, kind, default: value, required: item.required === true, note: item.note ?? "" };
+    if (typeof value !== "string") fail("invalid-env-default", at, "`default` must be a string.");
+    if (item.note !== undefined && (typeof item.note !== "string" || item.note.length > 300)) fail("invalid-env-note", at, "`note` must be a string of at most 300 characters.");
+    if (kind === "bool" && !["", "true", "false"].includes(value)) fail("invalid-env-default", at, "A bool default must be \"true\" or \"false\".");
+    if (item.secret === true && filledBy === "admin") {
+      fail("secret-filled-by-admin", at, "A secret is the employee's: mark it `filled_by: \"employee\"` or drop `secret`.");
+    }
+    if (filledBy === "employee" && value !== "") {
+      fail("employee-value-with-default", at, "An employee-filled variable cannot have a default: the value is theirs, not ours.");
+    }
+    // The refusal message the agent gets when a tool is called before setup is
+    // built from these notes: without one, the agent can only say "something is
+    // missing", which is useless to the employee.
+    if (filledBy === "employee" && item.required === true && !(item.note ?? "").trim()) {
+      fail("required-employee-note", at, "A required employee variable needs a `note`: where the employee gets the value.");
+    }
+    return {
+      key: item.key,
+      filledBy,
+      required: item.required === true,
+      secret: item.secret === true,
+      kind,
+      default: value,
+      note: item.note ?? "",
+    };
   });
+}
+
+/**
+ * Visibility is a recommendation, not a right: the package says whether its
+ * tools are worth a place in every request (`direct`) or only worth finding
+ * through tool_search (`deferred`). The administrator may override it per
+ * assignment, because context space is paid per employee, not per package.
+ * Skills have no exposure — they are text in the prompt — so the field is
+ * refused on a skill package instead of being silently ignored.
+ */
+function validateVisibility(raw, kind, where) {
+  if (raw === undefined) return { default: "direct" };
+  if (kind !== "tool") fail("visibility-on-skill", where, "`visibility` applies to tool packages only.");
+  if (!isObject(raw)) fail("invalid-visibility", where, "`visibility` must be an object.");
+  const unknown = Object.keys(raw).filter((key) => !["default"].includes(key));
+  if (unknown.length) fail("unknown-visibility-key", where, `Unknown visibility key: ${unknown.join(", ")}.`);
+  if (!VISIBILITIES.includes(raw.default)) fail("invalid-visibility", where, `\`visibility.default\` must be one of ${VISIBILITIES.join(", ")}.`);
+  return { default: raw.default };
 }
 
 function validateChecks(raw, where) {
@@ -264,18 +350,21 @@ function validateSetup(text, where) {
 }
 
 /**
- * Validate a manifest against its directory and file list.
+ * Validate a manifest against its folder and file list.
  * Returns the normalized manifest used by the index.
  */
-export function validateManifest(raw, { id, filePaths, setupText }) {
-  const where = `packages/${id}/manifest.json`;
+export function validateManifest(raw, { id, kind, filePaths, setupText }) {
+  const folder = folderOf(kind);
+  const where = `${folder}/${id}/manifest.json`;
   if (!isObject(raw)) fail("invalid-manifest", where, "manifest.json must be a JSON object.");
   const unknown = Object.keys(raw).filter((key) => !MANIFEST_KEYS.has(key));
   if (unknown.length) fail("unknown-manifest-key", where, `Unknown key: ${unknown.join(", ")}.`);
   if (raw.schema !== MANIFEST_SCHEMA) fail("unsupported-schema", where, `Expected schema ${MANIFEST_SCHEMA}.`);
   if (raw.id !== id) fail("id-mismatch", where, `Manifest id "${raw.id}" must equal the directory name "${id}".`);
+  if (raw.kind !== kind) {
+    fail("kind-folder-mismatch", where, `Manifest kind "${raw.kind}" must be "${kind}": a package lives in ${folderOf(raw.kind) ?? "the folder of its kind"}/.`);
+  }
   if (typeof raw.version !== "string" || !SEMVER.test(raw.version)) fail("invalid-version", where, "`version` must be semver.");
-  if (!KINDS.includes(raw.kind)) fail("invalid-kind", where, `\`kind\` must be one of ${KINDS.join(", ")}.`);
   if (typeof raw.title !== "string" || raw.title.length === 0 || raw.title.length > LIMITS.maxTitleLength) fail("invalid-title", where, "`title` must be a non-empty string.");
   if (typeof raw.summary !== "string" || raw.summary.length < 10 || raw.summary.length > LIMITS.maxSummaryLength) fail("invalid-summary", where, `\`summary\` must be 10..${LIMITS.maxSummaryLength} characters.`);
   if (raw.category !== undefined && (typeof raw.category !== "string" || !CATEGORY.test(raw.category))) fail("invalid-category", where, "`category` must be a short lowercase slug.");
@@ -285,17 +374,24 @@ export function validateManifest(raw, { id, filePaths, setupText }) {
   if (raw.setup !== "SETUP.md") fail("invalid-setup-reference", where, "`setup` must be \"SETUP.md\".");
 
   const provides = validateProvides(raw.provides, where, filePaths);
-  if (provides.skills.length === 0 && provides.extensions.length === 0) fail("empty-package", where, "A package must provide at least one skill or extension.");
 
-  const settings = validateSettings(raw.settings, where);
+  if (kind === "skill") {
+    if (provides.skills.length === 0) fail("empty-package", where, "A skill package must provide a skill.");
+    if (provides.extensions.length > 0) fail("skill-ships-code", where, "A skill package cannot ship executable code: put it in tools/.");
+    if (provides.tools.length > 0) fail("tools-on-skill", where, "A skill package cannot declare tools: they live in tools/.");
+  }
+  if (kind === "tool") {
+    if (provides.extensions.length === 0) fail("empty-package", where, "A tool package must provide at least one extension.");
+    // The config guard blocks a call by its tool name, so a package that needs
+    // configuration must say which names it registers. Without the list the
+    // platform can only warn the model in the prompt, not stop the call.
+    if (provides.tools.length === 0) fail("missing-tool-names", where, "A tool package must list the tool names it registers in `provides.tools`.");
+  }
+
+  const env = validateEnv(raw.env, where);
+  const visibility = validateVisibility(raw.visibility, kind, where);
   const checks = validateChecks(raw.checks, where);
   const requires = validateRequires(raw.requires, where);
-
-  const env = stringArray(raw.env ?? [], "invalid-env", where, { pattern: ENV_NAME, max: 64 });
-  for (const setting of settings) {
-    if (!env.includes(setting.key)) fail("env-missing-setting", where, `Setting "${setting.key}" must also be listed in \`env\`.`);
-  }
-  if (new Set(env).size !== env.length) fail("duplicate-env", where, "`env` contains duplicates.");
 
   validateSetup(setupText, where);
 
@@ -303,38 +399,39 @@ export function validateManifest(raw, { id, filePaths, setupText }) {
     schema: MANIFEST_SCHEMA,
     id,
     version: raw.version,
-    kind: raw.kind,
+    kind,
     title: raw.title,
     summary: raw.summary,
     category: raw.category ?? "other",
     provides,
-    settings,
-    env: [...env].sort(),
+    env,
+    visibility,
     requires,
     checks,
     minPiWeb: raw.minPiWeb ?? null,
     deprecated: raw.deprecated === true,
     license: raw.license ?? null,
-    path: `packages/${id}`,
+    path: `${folder}/${id}`,
   };
 }
 
 /** Read and validate one package directory. Returns `{ manifest, digest, files }`. */
-export async function readPackage(packagesDir, id) {
-  if (!PACKAGE_ID.test(id)) fail("invalid-id", `packages/${id}`, "A package directory name must match [a-z0-9-].");
-  const dir = join(packagesDir, id);
+export async function readPackage(rootDir, kind, id) {
+  const folder = folderOf(kind);
+  if (!PACKAGE_ID.test(id)) fail("invalid-id", `${folder}/${id}`, "A package directory name must match [a-z0-9-].");
+  const dir = join(rootDir, folder, id);
   const files = await collectPackageFiles(dir);
   const filePaths = new Set(files.map((file) => file.path));
-  if (!filePaths.has("manifest.json")) fail("missing-manifest", `packages/${id}`, "manifest.json is missing.");
-  if (!filePaths.has("SETUP.md")) fail("missing-setup", `packages/${id}`, "SETUP.md is missing.");
+  if (!filePaths.has("manifest.json")) fail("missing-manifest", `${folder}/${id}`, "manifest.json is missing.");
+  if (!filePaths.has("SETUP.md")) fail("missing-setup", `${folder}/${id}`, "SETUP.md is missing.");
   let raw;
   try {
     raw = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
   } catch (error) {
-    fail("invalid-manifest", `packages/${id}/manifest.json`, `manifest.json is not valid JSON: ${error.message}`);
+    fail("invalid-manifest", `${folder}/${id}/manifest.json`, `manifest.json is not valid JSON: ${error.message}`);
   }
   const setupText = await readFile(join(dir, "SETUP.md"), "utf8");
-  const manifest = validateManifest(raw, { id, filePaths, setupText });
+  const manifest = validateManifest(raw, { id, kind, filePaths, setupText });
   return { manifest, digest: packageDigest(files), files };
 }
 
@@ -349,9 +446,14 @@ export function registryEntry({ manifest, digest }) {
     category: manifest.category,
     path: manifest.path,
     digest,
+    tools: manifest.provides.tools,
     requiresApt: manifest.requires.apt,
     runtime: manifest.requires.runtime,
-    settings: manifest.settings.map((setting) => setting.key),
+    env: {
+      admin: manifest.env.filter((item) => item.filledBy === "admin").map((item) => ({ key: item.key, required: item.required, default: item.default })),
+      employee: manifest.env.filter((item) => item.filledBy === "employee").map((item) => ({ key: item.key, required: item.required, secret: item.secret })),
+    },
+    visibility: manifest.visibility.default,
     setup: true,
     deprecated: manifest.deprecated,
     minPiWeb: manifest.minPiWeb,
@@ -359,25 +461,64 @@ export function registryEntry({ manifest, digest }) {
 }
 
 /**
- * Scan `packages/` and build the registry document.
- * Deterministic: the same tree always produces the same bytes.
+ * Scan `skills/` and `tools/` and build one catalog per folder, plus a root
+ * document that points at them.
+ *
+ * Splitting the index by folder is not cosmetic: with more than 50 packages a
+ * single file becomes a merge conflict magnet, and a tool catalog is the only
+ * thing a review of executable code has to read. Deterministic: the same tree
+ * always produces the same bytes.
  */
-export async function scanPackages(packagesDir) {
-  const entries = await readdir(packagesDir, { withFileTypes: true });
-  const ids = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
-  if (ids.length > LIMITS.maxPackages) fail("too-many-packages", "packages", `More than ${LIMITS.maxPackages} packages.`);
-  const packages = [];
+export async function scanPackages(rootDir) {
+  const catalogs = {};
   const problems = [];
-  for (const id of ids) {
+  const seen = new Map();
+  let total = 0;
+
+  for (const [folder, kind] of Object.entries(FOLDERS)) {
+    const packages = [];
+    let ids;
     try {
-      packages.push(registryEntry(await readPackage(packagesDir, id)));
+      const entries = await readdir(join(rootDir, folder), { withFileTypes: true });
+      ids = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
     } catch (error) {
-      if (!(error instanceof PackError)) throw error;
-      problems.push(error);
+      if (error.code === "ENOENT") ids = [];
+      else throw error;
     }
+    for (const id of ids) {
+      if (seen.has(id)) {
+        problems.push(new PackError(`The id is already used by ${seen.get(id)}.`, "duplicate-id", `${folder}/${id}`));
+        continue;
+      }
+      seen.set(id, `${folder}/${id}`);
+      total += 1;
+      if (total > LIMITS.maxPackages) {
+        problems.push(new PackError(`More than ${LIMITS.maxPackages} packages.`, "too-many-packages", folder));
+        break;
+      }
+      try {
+        packages.push(registryEntry(await readPackage(rootDir, kind, id)));
+      } catch (error) {
+        if (!(error instanceof PackError)) throw error;
+        problems.push(error);
+      }
+    }
+    packages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    catalogs[kind] = { schema: REGISTRY_SCHEMA, kind, packages };
   }
-  return { registry: { schema: REGISTRY_SCHEMA, packages }, problems };
+
+  return {
+    catalogs,
+    registry: { schema: REGISTRY_SCHEMA, catalogs: Object.values(FOLDERS).map((kind) => `${folderOf(kind)}/catalog.json`) },
+    problems,
+  };
 }
 
-/** Serialize the registry the way the file is stored. */
-export const serializeRegistry = (registry) => `${JSON.stringify(registry, null, 2)}\n`;
+/** The path of a folder's catalog file. */
+export const catalogPath = (kind) => `${folderOf(kind)}/catalog.json`;
+
+/** Serialize a catalog exactly the way the file is stored. */
+export const serializeCatalog = (catalog) => `${JSON.stringify(catalog, null, 2)}\n`;
+
+/** Serialize the root document exactly the way the file is stored. */
+export const serializeRoot = (registry) => `${JSON.stringify(registry, null, 2)}\n`;

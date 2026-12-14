@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "kind": "tool",
+  "packages": [
+    {
+      "id": "example-echo",
+      "version": "0.3.0",
+      "kind": "tool",
+      "title": "Example: echo",
+      "summary": "Minimal tool package: one extension that returns the text it was given, unchanged.",
+      "category": "example",
+      "path": "tools/example-echo",
+      "digest": "sha256:68957c3dd06c5862d3511d3eb7f3d0a85f18d7b132da8266ea8c786784f66e57",
+      "tools": [
+        "example_echo"
+      ],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "admin": [],
+        "employee": []
+      },
+      "visibility": "deferred",
+      "setup": true,
+      "deprecated": false,
+      "minPiWeb": "1.4.0"
+    }
+  ]
+}
