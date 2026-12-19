@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "example-hello",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "kind": "skill",
   "title": "Example: hello",
   "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",

@@ -4,13 +4,13 @@
   "packages": [
     {
       "id": "example-hello",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "kind": "skill",
       "title": "Example: hello",
       "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",
       "category": "example",
       "path": "skills/example-hello",
-      "digest": "sha256:1caef9a8840f3e1c85ce6f8f1a049668e294cced935f491df5a04c9b92347243",
+      "digest": "sha256:7cdc29f2c2defeb82ed0436ab9d3d6a8162f3be4090f7cd9293994453045e9e4",
       "tools": [],
       "requiresApt": [],
       "runtime": "none",
