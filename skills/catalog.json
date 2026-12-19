@@ -4,13 +4,13 @@
   "packages": [
     {
       "id": "example-hello",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "kind": "skill",
       "title": "Example: hello",
       "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",
       "category": "example",
       "path": "skills/example-hello",
-      "digest": "sha256:873c86e18463632b820d991335490b514a12567ded0cc9bab65520110df13b4b",
+      "digest": "sha256:7350b59abc6554486f0d306f79b4737cc1e52ca1822e694378ed05d705775b28",
       "tools": [],
       "requiresApt": [],
       "runtime": "none",
@@ -26,18 +26,17 @@
       },
       "visibility": "direct",
       "setup": true,
-      "deprecated": false,
-      "minPiWeb": "1.4.0"
+      "deprecated": false
     },
     {
       "id": "jira",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "kind": "skill",
       "title": "Jira",
       "summary": "Поиск задач по JQL, чтение и создание задач, комментарии и переходы через REST API.",
       "category": "work-tracking",
       "path": "skills/jira",
-      "digest": "sha256:52badc7dfe9d87dc56c411665ffde27189801ab87dd33b92df3fd27e06f1b6e7",
+      "digest": "sha256:b2e59b5579e30269e00577224364c20ce590f6767fb4888e48f3885aba094644",
       "tools": [],
       "requiresApt": [],
       "runtime": "none",
@@ -64,8 +63,7 @@
       },
       "visibility": "direct",
       "setup": true,
-      "deprecated": false,
-      "minPiWeb": "1.4.0"
+      "deprecated": false
     }
   ]
 }

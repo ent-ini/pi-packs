@@ -91,11 +91,11 @@ export const SETUP_SECTIONS = Object.freeze([
 
 const MANIFEST_KEYS = new Set([
   "schema", "id", "version", "kind", "title", "summary", "category", "provides",
-  "env", "visibility", "requires", "setup", "checks", "minPiWeb", "deprecated", "license",
+  "env", "visibility", "requires", "setup", "checks", "deprecated", "license",
 ]);
 
 /** How the model reaches the tools of a package. */
-export const VISIBILITIES = Object.freeze(["direct", "deferred"]);
+export const VISIBILITIES = Object.freeze(["direct", "deferred", "codemode"]);
 
 /** Who fills a variable: the administrator's defaults or the employee's file. */
 export const FILLED_BY = Object.freeze(["admin", "employee"]);
@@ -368,7 +368,6 @@ export function validateManifest(raw, { id, kind, filePaths, setupText }) {
   if (typeof raw.title !== "string" || raw.title.length === 0 || raw.title.length > LIMITS.maxTitleLength) fail("invalid-title", where, "`title` must be a non-empty string.");
   if (typeof raw.summary !== "string" || raw.summary.length < 10 || raw.summary.length > LIMITS.maxSummaryLength) fail("invalid-summary", where, `\`summary\` must be 10..${LIMITS.maxSummaryLength} characters.`);
   if (raw.category !== undefined && (typeof raw.category !== "string" || !CATEGORY.test(raw.category))) fail("invalid-category", where, "`category` must be a short lowercase slug.");
-  if (raw.minPiWeb !== undefined && (typeof raw.minPiWeb !== "string" || !SEMVER.test(raw.minPiWeb))) fail("invalid-min-pi-web", where, "`minPiWeb` must be semver.");
   if (raw.deprecated !== undefined && typeof raw.deprecated !== "boolean") fail("invalid-deprecated", where, "`deprecated` must be a boolean.");
   if (raw.license !== undefined && (typeof raw.license !== "string" || raw.license.length > 64)) fail("invalid-license", where, "`license` must be a short string.");
   if (raw.setup !== "SETUP.md") fail("invalid-setup-reference", where, "`setup` must be \"SETUP.md\".");
@@ -408,7 +407,6 @@ export function validateManifest(raw, { id, kind, filePaths, setupText }) {
     visibility,
     requires,
     checks,
-    minPiWeb: raw.minPiWeb ?? null,
     deprecated: raw.deprecated === true,
     license: raw.license ?? null,
     path: `${folder}/${id}`,
@@ -456,7 +454,6 @@ export function registryEntry({ manifest, digest }) {
     visibility: manifest.visibility.default,
     setup: true,
     deprecated: manifest.deprecated,
-    minPiWeb: manifest.minPiWeb,
   };
 }
 

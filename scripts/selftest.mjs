@@ -319,6 +319,13 @@ await test("visibility is refused on a skill package", async () => {
   });
 });
 
+await test("codemode is a supported tool exposure", async () => {
+  await withRepo(async (root) => {
+    await makeTool(root, "echo", { overrides: { visibility: { default: "codemode" } } });
+    assert.equal((await readPackage(root, "tool", "echo")).manifest.visibility.default, "codemode");
+  });
+});
+
 await test("visibility accepts only known values", async () => {
   await withRepo(async (root) => {
     await makeTool(root, "echo", { overrides: { visibility: { default: "sometimes" } } });

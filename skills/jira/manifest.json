@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "jira",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "skill",
   "title": "Jira",
   "summary": "Поиск задач по JQL, чтение и создание задач, комментарии и переходы через REST API.",
@@ -42,7 +42,6 @@
   },
   "setup": "SETUP.md",
   "checks": [],
-  "minPiWeb": "1.4.0",
   "deprecated": false,
   "license": "MIT"
 }

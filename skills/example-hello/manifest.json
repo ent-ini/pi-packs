@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "example-hello",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "kind": "skill",
   "title": "Example: hello",
   "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",
@@ -27,7 +27,6 @@
   },
   "setup": "SETUP.md",
   "checks": [],
-  "minPiWeb": "1.4.0",
   "deprecated": false,
   "license": "MIT"
 }

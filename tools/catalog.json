@@ -4,13 +4,13 @@
   "packages": [
     {
       "id": "example-echo",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "kind": "tool",
       "title": "Example: echo",
       "summary": "Minimal tool package: one extension that returns the text it was given, unchanged.",
       "category": "example",
       "path": "tools/example-echo",
-      "digest": "sha256:68957c3dd06c5862d3511d3eb7f3d0a85f18d7b132da8266ea8c786784f66e57",
+      "digest": "sha256:727afa2c2c4ea46aa3601a029dccbdf893abbb613c3ea442a62bbec45da40524",
       "tools": [
         "example_echo"
       ],
@@ -22,8 +22,7 @@
       },
       "visibility": "deferred",
       "setup": true,
-      "deprecated": false,
-      "minPiWeb": "1.4.0"
+      "deprecated": false
     }
   ]
 }

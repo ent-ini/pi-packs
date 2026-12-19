@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +37,24 @@ const readJson = async (path) => {
   }
 };
 
+// A regenerated catalog in this checkout is not proof of immutability.
+function history() {
+  const base = process.env.REGISTRY_BASE || "HEAD";
+  if (base === "HEAD" && !existsSync(join(root, ".git"))) return [];
+  if (/^0{40}$/.test(base)) return [];
+  if (base !== "HEAD" && !/^[0-9a-f]{40}$/.test(base)) throw new Error("Invalid registry base");
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 16 << 20 });
+  if (git("rev-parse", "--is-shallow-repository").trim() !== "false") throw new Error("Fetch full registry history before checking published versions");
+  const paths = Object.values(FOLDERS).map(catalogPath);
+  const objects = git("rev-list", "--objects", "--first-parent", base, "--", ...paths);
+  const published = [];
+  for (const line of objects.split("\n")) {
+    const [sha, path] = line.split(" ");
+    if (paths.includes(path)) published.push(...JSON.parse(git("cat-file", "blob", sha)).packages);
+  }
+  return published;
+}
+
 let scanned;
 try {
   scanned = await scanPackages(root);
@@ -45,15 +65,17 @@ try {
 if (scanned) {
   for (const problem of scanned.problems) report(problem);
 
-  /** Digests that are already published, per `id@version`. */
-  const published = new Map();
+  const published = new Map(history().map((entry) => [`${entry.id}@${entry.version}`, entry]));
   for (const kind of Object.values(FOLDERS)) {
     const previous = await readJson(catalogPath(kind));
     if (!previous) continue;
     if (previous.kind !== kind) {
       errors.push({ code: "catalog-kind", where: catalogPath(kind), message: `Catalog declares kind "${previous.kind}".` });
     }
-    for (const entry of previous.packages ?? []) published.set(`${entry.id}@${entry.version}`, entry);
+    for (const entry of previous.packages ?? []) {
+      const key = `${entry.id}@${entry.version}`;
+      if (!published.has(key)) published.set(key, entry);
+    }
   }
 
   for (const kind of Object.values(FOLDERS)) {
