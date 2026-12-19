@@ -4,23 +4,26 @@
   "packages": [
     {
       "id": "example-hello",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "kind": "skill",
       "title": "Example: hello",
       "summary": "Minimal skill package: one skill, one variable the employee fills, no system dependencies.",
       "category": "example",
       "path": "skills/example-hello",
-      "digest": "sha256:7350b59abc6554486f0d306f79b4737cc1e52ca1822e694378ed05d705775b28",
+      "digest": "sha256:1caef9a8840f3e1c85ce6f8f1a049668e294cced935f491df5a04c9b92347243",
       "tools": [],
       "requiresApt": [],
       "runtime": "none",
       "env": {
-        "admin": [],
-        "employee": [
+        "file": "example-hello.env",
+        "variables": [
           {
             "key": "HELLO_NAME",
+            "kind": "string",
             "required": true,
-            "secret": false
+            "secret": false,
+            "description": "Как обращаться к сотруднику",
+            "default": ""
           }
         ]
       },
@@ -30,34 +33,49 @@
     },
     {
       "id": "jira",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "kind": "skill",
       "title": "Jira",
       "summary": "Поиск задач по JQL, чтение и создание задач, комментарии и переходы через REST API.",
       "category": "work-tracking",
       "path": "skills/jira",
-      "digest": "sha256:b2e59b5579e30269e00577224364c20ce590f6767fb4888e48f3885aba094644",
+      "digest": "sha256:e9024a90863fe14639abe403fa47215d1ba997cd81ccc25b12bf6159ad188b24",
       "tools": [],
       "requiresApt": [],
       "runtime": "none",
       "env": {
-        "admin": [
+        "file": "jira.env",
+        "variables": [
           {
             "key": "JIRA_URL",
+            "kind": "url",
             "required": true,
+            "secret": false,
+            "description": "Адрес Jira компании, без слэша на конце: https://jira.example.com",
             "default": ""
           },
           {
             "key": "JIRA_READONLY",
+            "kind": "bool",
             "required": false,
+            "secret": false,
+            "description": "Режим только для чтения",
             "default": "true"
-          }
-        ],
-        "employee": [
+          },
           {
             "key": "JIRA_TOKEN",
+            "kind": "string",
             "required": true,
-            "secret": true
+            "secret": true,
+            "description": "Profile → Personal Access Tokens → Create token (Jira Server) или API token (Jira Cloud)"
+          },
+          {
+            "key": "JIRA_EMAIL",
+            "kind": "string",
+            "required": false,
+            "secret": false,
+            "description": "Электронная почта для Jira Cloud, если требуется",
+            "default": ""
           }
         ]
       },

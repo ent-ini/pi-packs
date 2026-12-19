@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "example-greet",
+  "version": "0.1.0",
+  "kind": "tool",
+  "title": "Приветствие по имени",
+  "summary": "Демонстрация настройки по запросу и общего файла со скиллом example-hello.",
+  "category": "example",
+  "provides": {
+    "extensions": [
+      "index.ts"
+    ],
+    "tools": [
+      "example_greet"
+    ]
+  },
+  "env": {
+    "file": "example-hello.env",
+    "variables": [
+      {
+        "key": "HELLO_NAME",
+        "required": true,
+        "description": "Как обращаться к сотруднику"
+      },
+      {
+        "key": "HELLO_GREETING",
+        "default": "Привет",
+        "description": "Текст приветствия"
+      }
+    ]
+  },
+  "visibility": {
+    "default": "deferred"
+  },
+  "setup": "SETUP.md",
+  "license": "MIT"
+}

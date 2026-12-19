@@ -23,6 +23,45 @@
       "visibility": "deferred",
       "setup": true,
       "deprecated": false
+    },
+    {
+      "id": "example-greet",
+      "version": "0.1.0",
+      "kind": "tool",
+      "title": "Приветствие по имени",
+      "summary": "Демонстрация настройки по запросу и общего файла со скиллом example-hello.",
+      "category": "example",
+      "path": "tools/example-greet",
+      "digest": "sha256:89a0ea9ffacfc0ca443fb3a0f8eabbc126747be0f23f3cd3dcb8ec37484b906e",
+      "tools": [
+        "example_greet"
+      ],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "file": "example-hello.env",
+        "variables": [
+          {
+            "key": "HELLO_NAME",
+            "kind": "string",
+            "required": true,
+            "secret": false,
+            "description": "Как обращаться к сотруднику",
+            "default": ""
+          },
+          {
+            "key": "HELLO_GREETING",
+            "kind": "string",
+            "required": false,
+            "secret": false,
+            "description": "Текст приветствия",
+            "default": "Привет"
+          }
+        ]
+      },
+      "visibility": "deferred",
+      "setup": true,
+      "deprecated": false
     }
   ]
 }

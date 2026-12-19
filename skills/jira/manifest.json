@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "jira",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "kind": "skill",
   "title": "Jira",
   "summary": "Поиск задач по JQL, чтение и создание задач, комментарии и переходы через REST API.",
@@ -12,30 +12,34 @@
     "tools": [],
     "commands": []
   },
-  "env": [
-    {
-      "key": "JIRA_URL",
-      "filled_by": "admin",
-      "required": true,
-      "kind": "url",
-      "default": "",
-      "note": "Адрес Jira компании, без слэша на конце: https://jira.example.com"
-    },
-    {
-      "key": "JIRA_READONLY",
-      "filled_by": "admin",
-      "default": "true",
-      "kind": "bool",
-      "note": "true — только чтение; сотрудник не может создать или изменить задачу"
-    },
-    {
-      "key": "JIRA_TOKEN",
-      "filled_by": "employee",
-      "required": true,
-      "secret": true,
-      "note": "Profile → Personal Access Tokens → Create token (Jira Server) или API token (Jira Cloud)"
-    }
-  ],
+  "env": {
+    "file": "jira.env",
+    "variables": [
+      {
+        "key": "JIRA_URL",
+        "required": true,
+        "kind": "url",
+        "default": "",
+        "description": "Адрес Jira компании, без слэша на конце: https://jira.example.com"
+      },
+      {
+        "key": "JIRA_READONLY",
+        "default": "true",
+        "kind": "bool",
+        "description": "Режим только для чтения"
+      },
+      {
+        "key": "JIRA_TOKEN",
+        "required": true,
+        "secret": true,
+        "description": "Profile → Personal Access Tokens → Create token (Jira Server) или API token (Jira Cloud)"
+      },
+      {
+        "key": "JIRA_EMAIL",
+        "description": "Электронная почта для Jira Cloud, если требуется"
+      }
+    ]
+  },
   "requires": {
     "apt": [],
     "runtime": "none"

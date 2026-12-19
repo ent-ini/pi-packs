@@ -53,6 +53,7 @@ export const PACKAGE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const CATEGORY = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+export const ENV_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.env$/;
 export const KINDS = Object.freeze(["skill", "tool"]);
 export const RUNTIMES = Object.freeze(["none", "user", "apt"]);
 export const ENV_KINDS = Object.freeze(["string", "url", "bool", "path"]);
@@ -229,7 +230,7 @@ function validateProvides(raw, where, filePaths) {
 /**
  * `env` is the single answer to "what does this package read?".
  *
- * Every key says who fills it:
+ * Legacy array manifests only. Every key used to say who filled it:
  *
  *   - `admin`    — a non-secret default the administrator sets in the panel
  *                  (an endpoint, a flag, a limit). It may carry a default.
@@ -240,7 +241,7 @@ function validateProvides(raw, where, filePaths) {
  * `secret: true` marks a value that must not be shown in the panel; it only
  * makes sense for employee keys, because admin values are visible by definition.
  */
-function validateEnv(raw, where) {
+function validateLegacyEnv(raw, where) {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) fail("invalid-env", where, "`env` must be an array.");
   if (raw.length > LIMITS.maxEnv) fail("too-many-env", where, `Max ${LIMITS.maxEnv} variables.`);
@@ -270,9 +271,7 @@ function validateEnv(raw, where) {
     if (filledBy === "employee" && value !== "") {
       fail("employee-value-with-default", at, "An employee-filled variable cannot have a default: the value is theirs, not ours.");
     }
-    // The refusal message the agent gets when a tool is called before setup is
-    // built from these notes: without one, the agent can only say "something is
-    // missing", which is useless to the employee.
+    // Preserve the published format for legacy entries.
     if (filledBy === "employee" && item.required === true && !(item.note ?? "").trim()) {
       fail("required-employee-note", at, "A required employee variable needs a `note`: where the employee gets the value.");
     }
@@ -304,6 +303,48 @@ function validateVisibility(raw, kind, where) {
   if (unknown.length) fail("unknown-visibility-key", where, `Unknown visibility key: ${unknown.join(", ")}.`);
   if (!VISIBILITIES.includes(raw.default)) fail("invalid-visibility", where, `\`visibility.default\` must be one of ${VISIBILITIES.join(", ")}.`);
   return { default: raw.default };
+}
+
+// A template is public data. It never contains an employee's current values.
+export function validateTemplate(raw, where = "env") {
+  if (!isObject(raw) || Object.keys(raw).some(k => !["file", "variables"].includes(k))
+      || typeof raw.file !== "string" || !ENV_FILE.test(raw.file)) {
+    fail("invalid-env-file", where, "Expected a single lowercase filename ending in .env.");
+  }
+  if (!Array.isArray(raw.variables) || !raw.variables.length || raw.variables.length > LIMITS.maxEnv) {
+    fail("invalid-env-template", where, "Expected 1–32 variables.");
+  }
+  const seen = new Set();
+  const line = (s,max) => typeof s === "string" && s.length <= max && !/[\x00-\x1f\x7f\u2028\u2029]/.test(s);
+  const variables = raw.variables.map(item => {
+    if (!isObject(item) || Object.keys(item).some(k => !["key","description","default","required","secret","kind"].includes(k))
+        || !line(item.key,96) || !ENV_NAME.test(item.key)
+        || ("description" in item && !line(item.description,300))
+        || ("default" in item && (!line(item.default,1024) || (item.secret && item.default !== "")))
+        || ("secret" in item && typeof item.secret !== "boolean")
+        || ("required" in item && typeof item.required !== "boolean")
+        || ("kind" in item && !ENV_KINDS.includes(item.kind))
+        || (item.kind === "bool" && !["","true","false"].includes(item.default ?? ""))) {
+      fail("invalid-env-template", where, "Invalid variable metadata or secret default.");
+    }
+    if (seen.has(item.key)) fail("duplicate-env-name",where,"Duplicate template key.");
+    seen.add(item.key);
+    return {
+      key:item.key, kind:item.kind ?? "string", required:item.required === true, secret:item.secret === true,
+      description:item.description ?? "", ...(item.secret ? {} : {default:item.default ?? ""}),
+    };
+  });
+  return {file:raw.file,variables};
+}
+
+// Keep published v1 arrays byte-compatible. Only the new shape is used for
+// newly authored templates; legacy roles do not become filesystem permissions.
+export function packageTemplate(manifest) {
+  if (!Array.isArray(manifest.env)) return manifest.env;
+  if (!manifest.env.length) return null;
+  return validateTemplate({file:manifest.id + ".env",variables:manifest.env.map(v=>({
+    key:v.key,description:v.note,kind:v.kind,required:v.required,secret:v.secret,default:v.default,
+  }))});
 }
 
 function validateChecks(raw, where) {
@@ -381,13 +422,12 @@ export function validateManifest(raw, { id, kind, filePaths, setupText }) {
   }
   if (kind === "tool") {
     if (provides.extensions.length === 0) fail("empty-package", where, "A tool package must provide at least one extension.");
-    // The config guard blocks a call by its tool name, so a package that needs
-    // configuration must say which names it registers. Without the list the
-    // platform can only warn the model in the prompt, not stop the call.
+    // The worker checks registered tool names against these declarations.
     if (provides.tools.length === 0) fail("missing-tool-names", where, "A tool package must list the tool names it registers in `provides.tools`.");
   }
 
-  const env = validateEnv(raw.env, where);
+  const env = raw.env === undefined || Array.isArray(raw.env)
+    ? validateLegacyEnv(raw.env, where) : validateTemplate(raw.env, where);
   const visibility = validateVisibility(raw.visibility, kind, where);
   const checks = validateChecks(raw.checks, where);
   const requires = validateRequires(raw.requires, where);
@@ -447,7 +487,7 @@ export function registryEntry({ manifest, digest }) {
     tools: manifest.provides.tools,
     requiresApt: manifest.requires.apt,
     runtime: manifest.requires.runtime,
-    env: {
+    env: !Array.isArray(manifest.env) ? manifest.env : {
       admin: manifest.env.filter((item) => item.filledBy === "admin").map((item) => ({ key: item.key, required: item.required, default: item.default })),
       employee: manifest.env.filter((item) => item.filledBy === "employee").map((item) => ({ key: item.key, required: item.required, secret: item.secret })),
     },
@@ -470,6 +510,7 @@ export async function scanPackages(rootDir) {
   const catalogs = {};
   const problems = [];
   const seen = new Map();
+  const sharedKeys = new Map();
   let total = 0;
 
   for (const [folder, kind] of Object.entries(FOLDERS)) {
@@ -494,7 +535,16 @@ export async function scanPackages(rootDir) {
         break;
       }
       try {
-        packages.push(registryEntry(await readPackage(rootDir, kind, id)));
+        const pack = await readPackage(rootDir, kind, id);
+        const env = packageTemplate(pack.manifest);
+        for (const variable of env?.variables ?? []) {
+          const key = env.file + ":" + variable.key;
+          if (sharedKeys.has(key) && sharedKeys.get(key) !== variable.secret) {
+            fail("shared-env-conflict", pack.manifest.path, "A shared key cannot be both secret and public.");
+          }
+          sharedKeys.set(key,variable.secret);
+        }
+        packages.push(registryEntry(pack));
       } catch (error) {
         if (!(error instanceof PackError)) throw error;
         problems.push(error);

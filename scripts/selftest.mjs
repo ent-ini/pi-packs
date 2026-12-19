@@ -312,6 +312,40 @@ await test("duplicate variable names are refused", async () => {
   });
 });
 
+await test("two packages may share one .env without roles or a secret default", async () => {
+  await withRepo(async (root) => {
+    const env = {file:"shared.env",variables:[
+      {key:"HOST",default:"https://example.org",description:"Address"},
+      {key:"TOKEN",required:true,secret:true,description:"Personal access"},
+    ]};
+    await makeSkill(root,"hello",{overrides:{env}});
+    await makeTool(root,"echo",{overrides:{env}});
+    const {catalogs,problems} = await scanPackages(root);
+    assert.deepEqual(problems,[]);
+    for (const kind of ["skill","tool"]) {
+      const field = catalogs[kind].packages[0].env;
+      assert.equal(field.file,"shared.env");
+      assert.equal(field.variables[1].secret,true);
+      assert.equal(field.variables[1].default,undefined);
+      assert.ok(!("filled_by" in field.variables[0]));
+    }
+  });
+});
+
+await test("reject unsafe template filenames, extra lines and published secrets", async () => {
+  await withRepo(async root=>{
+    const manifest = {file:"shared.env",variables:[{key:"API_KEY",secret:true}]};
+    for (const file of ["../victim.env","/etc/test.env","a/b.env",".env","x.env\\x","x.env\n","x.sh"]) {
+      await makeSkill(root,"hello",{overrides:{env:{...manifest,file}}});
+      await expectCode("invalid-env-file",()=>readPackage(root,"skill","hello"));
+    }
+    for (const variable of [{secret:true,default:"abc"}, {description:"a\nKEY=2"}, {default:"a\rKEY=2"}]) {
+      await makeSkill(root,"hello",{overrides:{env:{...manifest,variables:[{key:"API_KEY",...variable}]}}});
+      await expectCode("invalid-env-template",()=>readPackage(root,"skill","hello"));
+    }
+  });
+});
+
 await test("visibility is refused on a skill package", async () => {
   await withRepo(async (root) => {
     await makeSkill(root, "hello", { overrides: { visibility: { default: "deferred" } } });
