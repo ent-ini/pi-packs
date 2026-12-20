@@ -82,6 +82,46 @@
       "visibility": "direct",
       "setup": true,
       "deprecated": false
+    },
+    {
+      "id": "skill-authoring",
+      "version": "1.0.0",
+      "kind": "skill",
+      "title": "Создание скиллов",
+      "summary": "Как создать личный скилл Pi и инструкции в рабочем пространстве сотрудника.",
+      "category": "workspace",
+      "path": "skills/skill-authoring",
+      "digest": "sha256:4697db3578d2beba6ae8990bea7395c56e7d1abf2dfd456cb110fa76a03d427e",
+      "tools": [],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "admin": [],
+        "employee": []
+      },
+      "visibility": "direct",
+      "setup": true,
+      "deprecated": false
+    },
+    {
+      "id": "wiki-memory",
+      "version": "1.0.0",
+      "kind": "skill",
+      "title": "Долговременная память",
+      "summary": "Поддержка указателя MEMORY.md и тематических страниц в wiki-memory сотрудника.",
+      "category": "workspace",
+      "path": "skills/wiki-memory",
+      "digest": "sha256:792e761f6631ad7511053753a8f687fbcf70e1b2f0a9bd650934a28b1e825353",
+      "tools": [],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "admin": [],
+        "employee": []
+      },
+      "visibility": "direct",
+      "setup": true,
+      "deprecated": false
     }
   ]
 }

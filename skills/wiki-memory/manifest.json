@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "wiki-memory",
+  "version": "1.0.0",
+  "kind": "skill",
+  "title": "Долговременная память",
+  "summary": "Поддержка указателя MEMORY.md и тематических страниц в wiki-memory сотрудника.",
+  "category": "workspace",
+  "provides": {
+    "skills": [
+      "."
+    ],
+    "extensions": [],
+    "tools": [],
+    "commands": []
+  },
+  "requires": {
+    "runtime": "none",
+    "apt": []
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "deprecated": false,
+  "license": "MIT"
+}

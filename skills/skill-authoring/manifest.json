@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "skill-authoring",
+  "version": "1.0.0",
+  "kind": "skill",
+  "title": "Создание скиллов",
+  "summary": "Как создать личный скилл Pi и инструкции в рабочем пространстве сотрудника.",
+  "category": "workspace",
+  "provides": {
+    "skills": [
+      "."
+    ],
+    "extensions": [],
+    "tools": [],
+    "commands": []
+  },
+  "requires": {
+    "runtime": "none",
+    "apt": []
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "deprecated": false,
+  "license": "MIT"
+}
