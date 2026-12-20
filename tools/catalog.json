@@ -62,6 +62,81 @@
       "visibility": "deferred",
       "setup": true,
       "deprecated": false
+    },
+    {
+      "id": "searxng-search",
+      "version": "1.0.0",
+      "kind": "tool",
+      "title": "Веб-поиск SearXNG",
+      "summary": "Поиск страниц через SearXNG с фильтрацией, ранжированием и поддержкой Basic Auth.",
+      "category": "research",
+      "path": "tools/searxng-search",
+      "digest": "sha256:ba1b775d15329435b9d5049af6810ae11c23de66aee77d76e0dfb2d7e649a9b3",
+      "tools": [
+        "web_search",
+        "old_web_search"
+      ],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "file": "searxng-public.env",
+        "variables": [
+          {
+            "key": "SEARXNG_URL",
+            "kind": "url",
+            "required": true,
+            "secret": false,
+            "description": "Адрес SearXNG. Внутренний сервис не требует пароля.",
+            "default": ""
+          },
+          {
+            "key": "SEARXNG_USER",
+            "kind": "string",
+            "required": false,
+            "secret": true,
+            "description": "Логин Basic Auth только для защищённого HTTPS-сервера"
+          },
+          {
+            "key": "SEARXNG_PASSWORD",
+            "kind": "string",
+            "required": false,
+            "secret": true,
+            "description": "Пароль Basic Auth, если задан логин"
+          },
+          {
+            "key": "BRAVE_API_KEY",
+            "kind": "string",
+            "required": false,
+            "secret": true,
+            "description": "Только если разрешён прямой резервный запрос в Brave Search"
+          }
+        ]
+      },
+      "visibility": "direct",
+      "setup": true,
+      "deprecated": false
+    },
+    {
+      "id": "session-search",
+      "version": "1.0.0",
+      "kind": "tool",
+      "title": "Поиск по чатам",
+      "summary": "Список и чтение предыдущих чатов текущего сотрудника по названию и датам.",
+      "category": "workspace",
+      "path": "tools/session-search",
+      "digest": "sha256:a0befb5f6a79ea1f2d3cbbfd279474964a1cc2726faeb52053baca41470c12e4",
+      "tools": [
+        "session_search"
+      ],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "admin": [],
+        "employee": []
+      },
+      "visibility": "direct",
+      "setup": true,
+      "deprecated": false
     }
   ]
 }

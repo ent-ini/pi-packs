@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "searxng-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Веб-поиск SearXNG",
+  "summary": "Поиск страниц через SearXNG с фильтрацией, ранжированием и поддержкой Basic Auth.",
+  "category": "research",
+  "provides": {
+    "skills": [],
+    "extensions": [
+      "index.ts"
+    ],
+    "tools": [
+      "web_search",
+      "old_web_search"
+    ],
+    "commands": [
+      "search"
+    ]
+  },
+  "env": {
+    "file": "searxng-public.env",
+    "variables": [
+      {
+        "key": "SEARXNG_URL",
+        "kind": "url",
+        "required": true,
+        "description": "Адрес SearXNG. Внутренний сервис не требует пароля."
+      },
+      {
+        "key": "SEARXNG_USER",
+        "secret": true,
+        "description": "Логин Basic Auth только для защищённого HTTPS-сервера"
+      },
+      {
+        "key": "SEARXNG_PASSWORD",
+        "secret": true,
+        "description": "Пароль Basic Auth, если задан логин"
+      },
+      {
+        "key": "BRAVE_API_KEY",
+        "secret": true,
+        "description": "Только если разрешён прямой резервный запрос в Brave Search"
+      }
+    ]
+  },
+  "visibility": {
+    "default": "direct"
+  },
+  "requires": {
+    "runtime": "none",
+    "apt": []
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "deprecated": false,
+  "license": "MIT"
+}

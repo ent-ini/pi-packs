@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "session-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Поиск по чатам",
+  "summary": "Список и чтение предыдущих чатов текущего сотрудника по названию и датам.",
+  "category": "workspace",
+  "provides": {
+    "skills": [],
+    "extensions": [
+      "index.ts"
+    ],
+    "tools": [
+      "session_search"
+    ],
+    "commands": [
+      "sessions"
+    ]
+  },
+  "visibility": {
+    "default": "direct"
+  },
+  "requires": {
+    "runtime": "none",
+    "apt": []
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "deprecated": false,
+  "license": "MIT"
+}
