@@ -3,6 +3,37 @@
   "kind": "tool",
   "packages": [
     {
+      "id": "browser",
+      "version": "0.1.0",
+      "kind": "tool",
+      "title": "Браузер",
+      "summary": "Встроенный браузер сотрудника: открыть сайт, заполнить форму, снять скриншот и выполнить JS на странице.",
+      "category": "browser",
+      "path": "tools/browser",
+      "digest": "sha256:0e824c89dec89abff1e9246cb754653eb12339d5126fecf7ed5e2b7af7284c2b",
+      "tools": [
+        "browser_tabs",
+        "browser_open",
+        "browser_goto",
+        "browser_shot",
+        "browser_act",
+        "browser_eval",
+        "browser_upload",
+        "browser_close"
+      ],
+      "requiresApt": [
+        "chromium"
+      ],
+      "runtime": "apt",
+      "env": {
+        "admin": [],
+        "employee": []
+      },
+      "visibility": "deferred",
+      "setup": true,
+      "deprecated": false
+    },
+    {
       "id": "example-echo",
       "version": "0.3.1",
       "kind": "tool",

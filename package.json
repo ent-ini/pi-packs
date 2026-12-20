@@ -8,7 +8,8 @@
   "scripts": {
     "registry:check": "node scripts/validate.mjs",
     "registry:build": "node scripts/build-registry.mjs",
-    "test": "node scripts/selftest.mjs && node --test scripts/history.test.mjs"
+    "test": "node scripts/selftest.mjs && node --test scripts/history.test.mjs",
+    "test:browser": "node --test scripts/browser-package.test.mjs"
   },
   "license": "MIT"
 }
