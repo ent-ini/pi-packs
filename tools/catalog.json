@@ -4,13 +4,13 @@
   "packages": [
     {
       "id": "browser",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "kind": "tool",
       "title": "Браузер",
       "summary": "Встроенный браузер сотрудника: открыть сайт, заполнить форму, снять скриншот и выполнить JS на странице.",
       "category": "browser",
       "path": "tools/browser",
-      "digest": "sha256:0e824c89dec89abff1e9246cb754653eb12339d5126fecf7ed5e2b7af7284c2b",
+      "digest": "sha256:47afad9280fa166b02fed2cf687b3393da1365724ea90ebbbe2d1a2534f406f2",
       "tools": [
         "browser_tabs",
         "browser_open",

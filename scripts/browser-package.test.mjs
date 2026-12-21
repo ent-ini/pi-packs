@@ -262,7 +262,7 @@ test("исчезнувшая запомненная вкладка забыва�
   const before = requests.length;
   const again = await call("browser_shot", {}, "session-vanish");
   assert.equal(again.isError, true);
-  assert.equal(textOf(again), "Не выбрана вкладка: укажи tab (список — browser_tabs) или открой свою: browser_open.");
+  assert.equal(textOf(again), "Не выбрана вкладка: укажи tab (список — browser_tabs) или открой новую: browser_open.");
   assert.equal(requests.length, before);
   vanish.delete(id);
 });
@@ -287,6 +287,43 @@ test("browser_tabs перечисляет вкладки и лимит", async (
   const text = textOf(listed);
   assert.match(text, /· агент · Страница t\d+ — https:\/\/example\.com/);
   assert.match(text, /Вкладок: \d+ из 3\./);
+});
+
+test("browser_tabs показывает общий список вкладок без деления по доступу", async () => {
+  const added = [
+    makeTab("u-plain", "https://user.example/", "Вкладка пользователя", "user"),
+    { ...makeTab("u-shared", "https://shared.example/", "Старая общая вкладка", "user"), shared: true },
+    makeTab("a-other", "https://other.example/", "Вкладка другого агента", "agent:session-other"),
+  ];
+  for (const tab of added) tabs.set(tab.id, tab);
+  try {
+    const listed = await call("browser_tabs", {}, "session-shared-list");
+    assert.equal(listed.isError, undefined);
+    const text = textOf(listed);
+    assert.match(text, /u-plain · пользователь · Вкладка пользователя — https:\/\/user\.example\//);
+    assert.match(text, /u-shared · пользователь · Старая общая вкладка — https:\/\/shared\.example\//);
+    assert.match(text, /a-other · агент · Вкладка другого агента — https:\/\/other\.example\//);
+    assert.ok(!text.includes("общая)"), "legacy shared flag must not change the label");
+  } finally {
+    for (const tab of added) tabs.delete(tab.id);
+  }
+});
+
+test("любая сессия агента может работать с любой вкладкой без share", async () => {
+  const opened = await call("browser_open", { url: "https://example.com" }, "session-owner-a");
+  const id = textOf(opened).match(/Открыта вкладка (t\d+):/)[1];
+  const userTab = makeTab("user-tab", "https://user.example/", "Вкладка пользователя", "user");
+  tabs.set(userTab.id, userTab);
+  try {
+    const before = requests.length;
+    const acted = await call("browser_act", { tab: id, action: "click", selector: "#go" }, "session-owner-b");
+    const onUser = await call("browser_eval", { tab: userTab.id, expression: "document.title" }, "session-owner-b");
+    assert.equal(acted.isError, undefined);
+    assert.equal(onUser.isError, undefined);
+    assert.deepEqual(pathsOf().slice(before), [`/v1/tabs/${id}/act`, `/v1/tabs/${userTab.id}/evaluate`]);
+  } finally {
+    tabs.delete(userTab.id);
+  }
 });
 
 test("без переменных окружения инструмент не ходит в мост", async () => {

@@ -8,7 +8,8 @@
 // Правила, которые пакет держит сам:
 //   - каждый запрос несёт Authorization и X-Pi-Browser-Owner;
 //   - токен и адрес моста никогда не попадают в сообщения агенту;
-//   - вкладка по умолчанию запоминается на владельца, явный tab всегда выигрывает.
+//   - вкладка по умолчанию запоминается на сессию агента, явный tab всегда выигрывает;
+//   - вкладки общие: владелец — только служебная метка, доступ по владельцу не ограничен.
 //
 
 import { Type } from "typebox";
@@ -25,11 +26,11 @@ const MAX_ACTION_TIMEOUT_MS = 30_000;
 const NOT_CONNECTED =
   "Встроенный браузер не подключён: платформа не передала PI_WEB_BROWSER_URL/PI_WEB_BROWSER_TOKEN. Сообщи администратору.";
 const NO_SESSION = "Не удалось определить сессию агента.";
-const NO_TAB = "Не выбрана вкладка: укажи tab (список — browser_tabs) или открой свою: browser_open.";
+const NO_TAB = "Не выбрана вкладка: укажи tab (список — browser_tabs) или открой новую: browser_open.";
 const BAD_RESPONSE = "Ошибка браузера (invalid-response): не удалось разобрать ответ.";
 const ACTION_NAMES = ["click", "type", "press", "scroll", "select", "hover"];
 
-/** Последняя вкладка, с которой работал владелец: `agent:<sessionId>` → id вкладки. */
+/** Последняя вкладка, с которой работала сессия агента: `agent:<sessionId>` → id вкладки. */
 const lastTab = new Map<string, string>();
 
 type TextBlock = { type: "text"; text: string };
@@ -144,7 +145,7 @@ function tabOf(body: Record<string, unknown>): { id: string; title: string; url:
   return { id: asString(tab.id), title: asString(tab.title), url: asString(tab.url) };
 }
 
-/** Явный tab выигрывает и запоминается; иначе берём запомненную вкладку владельца. */
+/** Явный tab выигрывает и запоминается; иначе берём запомненную вкладку сессии. */
 function pickTab(owner: string, explicit: unknown): { id: string; remembered: boolean } | null {
   const given = asText(explicit);
   if (given) {
@@ -177,7 +178,7 @@ async function callTab(
   return result;
 }
 
-/** Новая вкладка агента; мост сам запускает браузер при необходимости. */
+/** Новая вкладка; мост сам запускает браузер при необходимости. Владелец — текущая сессия. */
 async function openTab(
   owner: string,
   signal: AbortSignal | undefined,
@@ -191,8 +192,9 @@ async function openTab(
   return result;
 }
 
+/** Подпись владельца вкладки. Доступ к вкладкам общий, владелец — только метка. */
 function ownerLabel(tab: Record<string, unknown>): string {
-  if (tab.owner === "user") return tab.shared === true ? "пользователь (общая)" : "вы";
+  if (tab.owner === "user") return "пользователь";
   return "агент";
 }
 
@@ -283,7 +285,7 @@ export default function browser(pi: ExtensionAPI) {
     name: "browser_tabs",
     label: "Вкладки браузера",
     description:
-      "Показывает состояние встроенного браузера и список открытых вкладок с владельцами. Вызывай, когда нужен id вкладки или непонятно, запущен ли браузер.",
+      "Показывает состояние встроенного браузера и список открытых вкладок. Браузер общий: доступны все вкладки, владелец — только метка. Вызывай, когда нужен id вкладки или непонятно, запущен ли браузер.",
     exposure: "deferred",
     parameters: Type.Object({}),
     async execute(_id, _params, signal, _update, ctx) {
@@ -508,7 +510,7 @@ export default function browser(pi: ExtensionAPI) {
     name: "browser_close",
     label: "Закрыть вкладку",
     description:
-      "Закрывает вкладку, которую открыл агент. Используй, когда работа с сайтом закончена или упёрлась в лимит вкладок.",
+      "Закрывает вкладку по id. Браузер общий, поэтому закрыть можно любую вкладку из списка. Используй, когда работа с сайтом закончена или упёрлась в лимит вкладок.",
     exposure: "deferred",
     parameters: Type.Object({
       tab: Type.String({ description: "Id вкладки, которую нужно закрыть (список — browser_tabs)." }),
