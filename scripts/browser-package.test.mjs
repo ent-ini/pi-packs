@@ -27,6 +27,7 @@ const TOOL_NAMES = [
   "browser_tabs",
   "browser_open",
   "browser_goto",
+  "browser_viewport",
   "browser_shot",
   "browser_act",
   "browser_eval",
@@ -41,7 +42,17 @@ const tabs = new Map();
 const vanish = new Set();
 let counter = 0;
 
-const makeTab = (id, url, title, owner) => ({ id, url, title, owner, shared: false, active: false, lastUsedAt: 1 });
+const makeTab = (id, url, title, owner) => ({
+  id,
+  url,
+  title,
+  owner,
+  shared: false,
+  active: false,
+  lastUsedAt: 1,
+  viewport: { width: 1280, height: 800 },
+  autoResize: true,
+});
 
 function send(res, status, payload) {
   const body = typeof payload === "string" ? payload : JSON.stringify(payload);
@@ -129,6 +140,10 @@ const server = http.createServer(async (req, res) => {
         });
       case "upload":
         return send(res, 200, { ok: true, tab, files: [body.path] });
+      case "viewport":
+        if (body.width !== undefined) tab.viewport = { width: body.width, height: body.height };
+        tab.autoResize = body.autoResize === true ? true : body.width !== undefined ? false : tab.autoResize;
+        return send(res, 200, { ok: true, tab });
       default:
         return refuse(res, 404, "not-found", "Неизвестный маршрут.");
     }
@@ -178,7 +193,7 @@ test.after(async () => {
 
 // --- проверки ----------------------------------------------------------------
 
-test("SDK загружает расширение и регистрирует ровно восемь инструментов", () => {
+test("SDK загружает расширение и регистрирует ровно девять инструментов", () => {
   assert.deepEqual(loaded.errors, []);
   assert.deepEqual([...tools.keys()].sort(), [...TOOL_NAMES].sort());
   for (const name of TOOL_NAMES) {
@@ -201,6 +216,7 @@ test("каждый запрос несёт токен моста и владел
   const opened = await call("browser_open", { url: "https://example.com" }, "session-headers");
   const id = textOf(opened).match(/Открыта вкладка (t\d+):/)[1];
   await call("browser_goto", { url: "https://example.org" }, "session-headers");
+  await call("browser_viewport", { width: 390, height: 844 }, "session-headers");
   await call("browser_act", { action: "click", selector: "#go" }, "session-headers");
   await call("browser_eval", { expression: "document.title" }, "session-headers");
   await call("browser_shot", {}, "session-headers");
@@ -208,7 +224,7 @@ test("каждый запрос несёт токен моста и владел
   await call("browser_close", { tab: id }, "session-headers");
 
   const made = requests.slice(before);
-  assert.equal(made.length, 8);
+  assert.equal(made.length, 9);
   for (const request of made) {
     assert.equal(request.authorization, `Bearer ${TOKEN}`, request.path);
     assert.equal(request.owner, "agent:session-headers", request.path);
@@ -287,6 +303,47 @@ test("browser_tabs перечисляет вкладки и лимит", async (
   const text = textOf(listed);
   assert.match(text, /· агент · Страница t\d+ — https:\/\/example\.com/);
   assert.match(text, /Вкладок: \d+ из 3\./);
+});
+
+test("browser_viewport фиксирует размер и возвращает подстройку под окно", async () => {
+  const opened = await call("browser_open", { url: "https://example.com" }, "session-viewport");
+  const id = textOf(opened).match(/Открыта вкладка (t\d+):/)[1];
+
+  const fixed = await call("browser_viewport", { width: 390, height: 844 }, "session-viewport");
+  assert.equal(fixed.isError, undefined);
+  assert.equal(textOf(fixed), `Размер вкладки ${id}: 390×844, размер фиксирован.`);
+  const sent = requests[requests.length - 1];
+  assert.equal(sent.path, `/v1/tabs/${id}/viewport`);
+  assert.deepEqual(sent.body, { width: 390, height: 844 });
+
+  const listed = await call("browser_tabs", {}, "session-viewport");
+  assert.match(textOf(listed), new RegExp(`${id} · агент · Страница ${id} — https://example\\.com · 390×844 \\(фикс\\.\\)`));
+
+  const auto = await call("browser_viewport", { autoResize: true }, "session-viewport");
+  assert.equal(auto.isError, undefined);
+  assert.equal(textOf(auto), `Размер вкладки ${id}: 390×844, подстраивается под окно.`);
+  assert.deepEqual(requests[requests.length - 1].body, { autoResize: true });
+});
+
+test("browser_viewport проверяет параметры до запроса", async () => {
+  await call("browser_open", { url: "https://example.com" }, "session-viewport-bad");
+  const before = requests.length;
+  const cases = [
+    [{}, /Укажи размер \(width и height\) или autoResize\./],
+    [{ width: 390 }, /Укажи и width, и height\./],
+    [{ height: 844 }, /Укажи и width, и height\./],
+    [{ width: 390.5, height: 844 }, /Размер вкладки — целые числа/],
+    [{ width: 319, height: 844 }, /Размер вкладки — целые числа/],
+    [{ width: 1601, height: 844 }, /Размер вкладки — целые числа/],
+    [{ width: 390, height: 239 }, /Размер вкладки — целые числа/],
+    [{ width: 390, height: 1201 }, /Размер вкладки — целые числа/],
+  ];
+  for (const [params, pattern] of cases) {
+    const result = await call("browser_viewport", params, "session-viewport-bad");
+    assert.equal(result.isError, true, JSON.stringify(params));
+    assert.match(textOf(result), pattern);
+  }
+  assert.equal(requests.length, before);
 });
 
 test("browser_tabs показывает общий список вкладок без деления по доступу", async () => {

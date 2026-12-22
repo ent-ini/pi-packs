@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "browser",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "kind": "tool",
   "title": "Браузер",
   "summary": "Встроенный браузер сотрудника: открыть сайт, заполнить форму, снять скриншот и выполнить JS на странице.",
@@ -9,7 +9,7 @@
   "provides": {
     "skills": ["skills/browser"],
     "extensions": ["index.ts"],
-    "tools": ["browser_tabs", "browser_open", "browser_goto", "browser_shot", "browser_act", "browser_eval", "browser_upload", "browser_close"],
+    "tools": ["browser_tabs", "browser_open", "browser_goto", "browser_viewport", "browser_shot", "browser_act", "browser_eval", "browser_upload", "browser_close"],
     "commands": []
   },
   "visibility": { "default": "deferred" },

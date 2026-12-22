@@ -22,6 +22,10 @@ const MAX_TEXT_LENGTH = 100_000;
 const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 const MIN_ACTION_TIMEOUT_MS = 1_000;
 const MAX_ACTION_TIMEOUT_MS = 30_000;
+const MIN_VIEWPORT_WIDTH = 320;
+const MAX_VIEWPORT_WIDTH = 1600;
+const MIN_VIEWPORT_HEIGHT = 240;
+const MAX_VIEWPORT_HEIGHT = 1200;
 
 const NOT_CONNECTED =
   "Встроенный браузер не подключён: платформа не передала PI_WEB_BROWSER_URL/PI_WEB_BROWSER_TOKEN. Сообщи администратору.";
@@ -140,9 +144,33 @@ async function callBridge(
 }
 
 /** Вкладка из ответа моста. */
-function tabOf(body: Record<string, unknown>): { id: string; title: string; url: string } {
+function tabOf(body: Record<string, unknown>): {
+  id: string;
+  title: string;
+  url: string;
+  width?: number;
+  height?: number;
+  autoResize?: boolean;
+} {
   const tab = isRecord(body.tab) ? body.tab : {};
-  return { id: asString(tab.id), title: asString(tab.title), url: asString(tab.url) };
+  const viewport = isRecord(tab.viewport) ? tab.viewport : {};
+  return {
+    id: asString(tab.id),
+    title: asString(tab.title),
+    url: asString(tab.url),
+    width: asNumber(viewport.width),
+    height: asNumber(viewport.height),
+    autoResize: typeof tab.autoResize === "boolean" ? tab.autoResize : undefined,
+  };
+}
+
+/** Размер и режим вьюпорта вкладки для списка и ответов. */
+function viewportLabel(tab: Record<string, unknown>): string {
+  const viewport = isRecord(tab.viewport) ? tab.viewport : {};
+  const width = asNumber(viewport.width);
+  const height = asNumber(viewport.height);
+  if (width === undefined || height === undefined) return "";
+  return ` · ${width}×${height} (${tab.autoResize === false ? "фикс." : "по окну"})`;
 }
 
 /** Явный tab выигрывает и запоминается; иначе берём запомненную вкладку сессии. */
@@ -303,7 +331,7 @@ export default function browser(pi: ExtensionAPI) {
       const limits = isRecord(state.limits) ? state.limits : {};
       const maxTabs = asNumber(limits.maxTabs) ?? "?";
       const lines = tabs.map(
-        (tab) => `${asString(tab.id)} · ${ownerLabel(tab)} · ${asString(tab.title)} — ${asString(tab.url)}`,
+        (tab) => `${asString(tab.id)} · ${ownerLabel(tab)} · ${asString(tab.title)} — ${asString(tab.url)}${viewportLabel(tab)}`,
       );
       lines.push(`Вкладок: ${tabs.length} из ${maxTabs}.`);
       return answer(lines.join("\n"));
@@ -355,6 +383,77 @@ export default function browser(pi: ExtensionAPI) {
       if (!result.ok) return failure(result.text);
       const info = tabOf(result.body);
       return answer(`Переход выполнен: ${info.title} — ${info.url}`);
+    },
+  });
+
+  pi.registerTool({
+    name: "browser_viewport",
+    label: "Размер вкладки",
+    description:
+      "Задаёт размер страницы (вьюпорт) вкладки или включает/выключает подстройку под окно пользователя. Используй, когда нужна одинаковая вёрстка на всех устройствах (фиксированный размер, например 390×844 для мобильного вида) или чтобы вернуть следование размеру окна.",
+    exposure: "deferred",
+    parameters: Type.Object({
+      tab: Type.Optional(Type.String({ description: "Id вкладки. Не указывай, если работаешь с последней открытой вкладкой." })),
+      autoResize: Type.Optional(
+        Type.Boolean({
+          description:
+            "true — вкладка следует за размером окна пользователя; false — размер фиксирован. Явные width и height без этого поля включают фиксированный режим.",
+        }),
+      ),
+      width: Type.Optional(
+        Type.Number({ description: `Ширина вьюпорта, целое число ${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH} (вместе с height).` }),
+      ),
+      height: Type.Optional(
+        Type.Number({ description: `Высота вьюпорта, целое число ${MIN_VIEWPORT_HEIGHT}–${MAX_VIEWPORT_HEIGHT} (вместе с width).` }),
+      ),
+    }),
+    async execute(_id, params, signal, _update, ctx) {
+      const owner = ownerOf(ctx);
+      if (!owner) return failure(NO_SESSION);
+      if (!bridgeConfigured()) return failure(NOT_CONNECTED);
+
+      const width = asNumber(params.width);
+      const height = asNumber(params.height);
+      const hasWidth = params.width !== undefined;
+      const hasHeight = params.height !== undefined;
+      const hasAutoResize = params.autoResize !== undefined;
+      if (!hasWidth && !hasHeight && !hasAutoResize) {
+        return failure("Укажи размер (width и height) или autoResize.");
+      }
+      if (hasWidth !== hasHeight) return failure("Укажи и width, и height.");
+      if (hasWidth) {
+        if (
+          width === undefined ||
+          height === undefined ||
+          !Number.isInteger(width) ||
+          !Number.isInteger(height) ||
+          width < MIN_VIEWPORT_WIDTH ||
+          width > MAX_VIEWPORT_WIDTH ||
+          height < MIN_VIEWPORT_HEIGHT ||
+          height > MAX_VIEWPORT_HEIGHT
+        ) {
+          return failure(
+            `Размер вкладки — целые числа: width от ${MIN_VIEWPORT_WIDTH} до ${MAX_VIEWPORT_WIDTH}, height от ${MIN_VIEWPORT_HEIGHT} до ${MAX_VIEWPORT_HEIGHT}.`,
+          );
+        }
+      }
+      if (hasAutoResize && typeof params.autoResize !== "boolean") {
+        return failure("autoResize должен быть true или false.");
+      }
+      const body: Record<string, unknown> = {};
+      if (hasWidth) {
+        body.width = width;
+        body.height = height;
+      }
+      if (hasAutoResize) body.autoResize = params.autoResize;
+      const tab = pickTab(owner, params.tab);
+      if (!tab) return failure(NO_TAB);
+      const result = await callTab(owner, signal, "POST", tab, "/viewport", body, DEFAULT_TIMEOUT_MS);
+      if (!result.ok) return failure(result.text);
+      const info = tabOf(result.body);
+      const size = info.width !== undefined && info.height !== undefined ? `${info.width}×${info.height}` : "";
+      const mode = info.autoResize === false ? "размер фиксирован" : "подстраивается под окно";
+      return answer(`Размер вкладки ${info.id || tab.id}: ${size ? `${size}, ` : ""}${mode}.`);
     },
   });
 
