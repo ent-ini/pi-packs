@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "1c",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "1С:Бухгалтерия — чтение данных",
+  "summary": "Чтение данных 1С:Бухгалтерия Фреш через OData: список сущностей, поля, выборки с фильтрами и подсчёт записей. Только чтение, база не изменяется.",
+  "category": "accounting",
+  "provides": {
+    "skills": ["skills/onec"],
+    "extensions": ["index.ts"],
+    "tools": ["onec_bases", "onec_metadata", "onec_count", "onec_query", "onec_get"],
+    "commands": []
+  },
+  "env": {
+    "file": "1c.env",
+    "variables": [
+      {
+        "key": "ONEC_URL",
+        "kind": "url",
+        "required": true,
+        "description": "Адрес OData базы 1С:Бухгалтерия Фреш, заканчивается на /odata/standard.odata"
+      },
+      {
+        "key": "ONEC_USER",
+        "required": true,
+        "description": "Логин служебного пользователя OData из настроек приложения 1С"
+      },
+      {
+        "key": "ONEC_PASSWORD",
+        "secret": true,
+        "required": true,
+        "description": "Пароль служебного пользователя OData (показывает менеджер сервиса при создании)"
+      },
+      {
+        "key": "ONEC_LABEL",
+        "description": "Название базы для подсказок в ответах, например название организации"
+      }
+    ]
+  },
+  "visibility": {
+    "default": "deferred"
+  },
+  "requires": {
+    "apt": [],
+    "runtime": "none"
+  },
+  "setup": "SETUP.md",
+  "checks": [],
+  "deprecated": false,
+  "license": "MIT"
+}

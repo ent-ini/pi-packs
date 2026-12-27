@@ -3,6 +3,64 @@
   "kind": "tool",
   "packages": [
     {
+      "id": "1c",
+      "version": "1.0.0",
+      "kind": "tool",
+      "title": "1С:Бухгалтерия — чтение данных",
+      "summary": "Чтение данных 1С:Бухгалтерия Фреш через OData: список сущностей, поля, выборки с фильтрами и подсчёт записей. Только чтение, база не изменяется.",
+      "category": "accounting",
+      "path": "tools/1c",
+      "digest": "sha256:cb659b8e95df45652628a6dc300cc5c5cd5a79bae1508837d0d44d2ed2ac8dce",
+      "tools": [
+        "onec_bases",
+        "onec_metadata",
+        "onec_count",
+        "onec_query",
+        "onec_get"
+      ],
+      "requiresApt": [],
+      "runtime": "none",
+      "env": {
+        "file": "1c.env",
+        "variables": [
+          {
+            "key": "ONEC_URL",
+            "kind": "url",
+            "required": true,
+            "secret": false,
+            "description": "Адрес OData базы 1С:Бухгалтерия Фреш, заканчивается на /odata/standard.odata",
+            "default": ""
+          },
+          {
+            "key": "ONEC_USER",
+            "kind": "string",
+            "required": true,
+            "secret": false,
+            "description": "Логин служебного пользователя OData из настроек приложения 1С",
+            "default": ""
+          },
+          {
+            "key": "ONEC_PASSWORD",
+            "kind": "string",
+            "required": true,
+            "secret": true,
+            "description": "Пароль служебного пользователя OData (показывает менеджер сервиса при создании)"
+          },
+          {
+            "key": "ONEC_LABEL",
+            "kind": "string",
+            "required": false,
+            "secret": false,
+            "description": "Название базы для подсказок в ответах, например название организации",
+            "default": ""
+          }
+        ]
+      },
+      "visibility": "deferred",
+      "setup": true,
+      "deprecated": false
+    },
+    {
       "id": "browser",
       "version": "0.1.1",
       "kind": "tool",
